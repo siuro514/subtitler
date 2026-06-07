@@ -11,7 +11,6 @@ import { Timeline } from './components/Timeline/Timeline'
 import { ExportButton } from './components/ExportButton'
 import { SrtExportButton } from './components/SrtExportButton'
 import { LyricsAligner } from './components/LyricsAligner'
-import { DEMO_WATERMARK_DATA_URL, makeDemoSubtitles } from './lib/demo'
 import { clearSnapshot, loadSnapshot, onSaveStatus, startAutosave } from './store/persistence'
 import { injectBundledFonts, injectGoogleFonts } from './lib/fonts'
 
@@ -21,10 +20,7 @@ injectGoogleFonts()
 export function App() {
   const hasUnsupportedBrowser = useEditor((s) => s.hasUnsupportedBrowser)
   const videoUrl = useEditor((s) => s.videoUrl)
-  const meta = useEditor((s) => s.videoMeta)
   const clearVideo = useEditor((s) => s.clearVideo)
-  const setActiveTrackCues = useEditor((s) => s.setActiveTrackCues)
-  const setWatermark = useEditor((s) => s.setWatermark)
   const hydrate = useEditor((s) => s.hydrate)
   const undo = useEditor((s) => s.undo)
   const redo = useEditor((s) => s.redo)
@@ -104,16 +100,6 @@ export function App() {
               {saveStatus === 'saving' && '儲存中…'}
               {saveStatus === 'error' && '儲存失敗'}
             </span>
-            <button
-              className="rounded-md border border-border px-3 py-1 text-xs hover:bg-zinc-800"
-              onClick={() => {
-                if (!meta) return
-                setActiveTrackCues(makeDemoSubtitles(meta.duration))
-                setWatermark({ imageDataUrl: DEMO_WATERMARK_DATA_URL })
-              }}
-            >
-              載入測試資料
-            </button>
             <button
               className="rounded-md border border-border px-3 py-1 text-xs hover:bg-zinc-800"
               onClick={async () => {
