@@ -16,6 +16,18 @@ export function formatTime(seconds: number): string {
   return `${pad(m)}:${pad(s)}.${pad(ms, 3)}`
 }
 
+/** Parse "ss.s", "m:ss.s" or "h:mm:ss.s" into seconds; null when malformed. */
+export function parseTime(input: string): number | null {
+  const parts = input.trim().split(':')
+  if (parts.length === 0 || parts.length > 3) return null
+  let total = 0
+  for (const p of parts) {
+    if (!/^\d+(\.\d+)?$/.test(p)) return null
+    total = total * 60 + parseFloat(p)
+  }
+  return Number.isFinite(total) ? total : null
+}
+
 export function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n))
 }

@@ -59,6 +59,47 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [undo, redo])
 
+  // Editing shortcuts: Delete removes the selected cue, ←/→ nudge the playhead
+  // (Shift = 1s), Tab/Shift+Tab jump between cues, S splits at the playhead.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const t = e.target as HTMLElement | null
+      const tag = t?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return
+      const st = useEditor.getState()
+      if (!st.videoMeta) return
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (!st.selectedCueId) return
+        const tr = st.tracks.find((x) => x.cues.some((c) => c.id === st.selectedCueId))
+        if (tr) {
+          e.preventDefault()
+          st.removeCue(tr.id, st.selectedCueId)
+        }
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        const step = (e.shiftKey ? 1 : 0.1) * (e.key === 'ArrowLeft' ? -1 : 1)
+        st.setCurrentTime(Math.min(st.videoMeta.duration, Math.max(0, st.currentTime + step)))
+      } else if (e.key === 'Tab') {
+        const tr = st.tracks.find((x) => x.id === st.activeTrackId)
+        if (!tr || tr.cues.length === 0) return
+        e.preventDefault()
+        const sorted = [...tr.cues].sort((a, b) => a.start - b.start)
+        const target = e.shiftKey
+          ? [...sorted].reverse().find((c) => c.start < st.currentTime - 1e-3)
+          : sorted.find((c) => c.start > st.currentTime + 1e-3)
+        if (target) {
+          st.setCurrentTime(target.start)
+          st.selectCue(target.id)
+        }
+      } else if (e.key === 's' || e.key === 'S') {
+        if (st.splitCueAt(st.currentTime)) e.preventDefault()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   if (hasUnsupportedBrowser) {
     return (
       <div className="flex h-screen items-center justify-center p-8">

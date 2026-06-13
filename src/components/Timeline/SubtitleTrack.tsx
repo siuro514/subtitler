@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react'
+import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useEditor } from '@/store/editor'
 import type { Track } from '@/types'
 import { clamp } from '@/lib/utils'
@@ -20,6 +20,8 @@ export function SubtitleTrack({
   const selectCue = useEditor((s) => s.selectCue)
   const selectTrack = useEditor((s) => s.selectTrack)
   const removeTrack = useEditor((s) => s.removeTrack)
+  const updateTrack = useEditor((s) => s.updateTrack)
+  const pushHistory = useEditor((s) => s.pushHistory)
 
   function onBgPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.target !== e.currentTarget) return
@@ -33,20 +35,36 @@ export function SubtitleTrack({
 
   return (
     <div className="relative h-full bg-zinc-950/40" onPointerDown={onBgPointerDown}>
+      {/* Pinned to the viewport's left edge while the timeline scrolls. */}
       <span
         className={
-          'absolute left-1 top-1 z-20 flex items-center gap-1 rounded px-1 text-[10px] ' +
-          (active ? 'bg-sky-500/30 text-sky-100' : 'bg-zinc-800/70 text-zinc-400')
+          'sticky z-20 ml-1 mt-1 inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[10px] ' +
+          (active ? 'bg-sky-500/30 text-sky-100' : 'bg-zinc-800/80 text-zinc-400')
         }
+        style={{ left: 4 }}
+        onPointerDown={(e) => e.stopPropagation()}
       >
-        <span className="pointer-events-none">{track.name}</span>
+        <button
+          className={'max-w-32 truncate ' + (track.visible ? '' : 'line-through opacity-60')}
+          onClick={() => selectTrack(track.id)}
+          title={track.name}
+        >
+          {track.name}
+        </button>
+        <button
+          className="text-zinc-400 hover:text-zinc-100"
+          onClick={() => {
+            pushHistory()
+            updateTrack(track.id, { visible: !track.visible })
+          }}
+          aria-label={track.visible ? '隱藏軌道' : '顯示軌道'}
+          title={track.visible ? '隱藏軌道' : '顯示軌道'}
+        >
+          {track.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+        </button>
         <button
           className="text-zinc-400 hover:text-red-400"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation()
-            removeTrack(track.id)
-          }}
+          onClick={() => removeTrack(track.id)}
           aria-label="刪除軌道"
           title="刪除軌道"
         >

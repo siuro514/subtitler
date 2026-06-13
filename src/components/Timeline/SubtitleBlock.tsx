@@ -14,6 +14,7 @@ interface Props {
 type DragMode = 'move' | 'resize-left' | 'resize-right'
 
 const MIN_DURATION = 0.1
+const SNAP_PX = 8
 
 /** Track id of the timeline lane under a screen point, if any. */
 function trackIdAtPoint(x: number, y: number): string | null {
@@ -51,18 +52,55 @@ export function SubtitleBlock({ trackId, subtitle, pxPerSec, duration, selected 
     const target = e.currentTarget as HTMLElement
     target.setPointerCapture(e.pointerId)
 
+    // Playhead and sibling cue edges (excluding self) to snap against.
+    function snapCandidates(): number[] {
+      const st = useEditor.getState()
+      const cands = [st.currentTime]
+      const tr = st.tracks.find((t) => t.id === trackId)
+      if (tr) {
+        for (const c of tr.cues) {
+          if (c.id !== subtitle.id) cands.push(c.start, c.end)
+        }
+      }
+      return cands
+    }
+
+    // Smallest adjustment (within eps) that lands one of `edges` on a candidate
+    // or a whole second; null when nothing is close enough. Hold Alt to disable.
+    function snapDelta(edges: number[], eps: number): number | null {
+      let best: number | null = null
+      const consider = (delta: number) => {
+        if (Math.abs(delta) <= eps && (best === null || Math.abs(delta) < Math.abs(best))) {
+          best = delta
+        }
+      }
+      const cands = snapCandidates()
+      for (const edge of edges) {
+        for (const c of cands) consider(c - edge)
+        consider(Math.round(edge) - edge)
+      }
+      return best
+    }
+
     function onMove(ev: PointerEvent) {
       const dx = (ev.clientX - startX) / pxPerSec
+      const eps = ev.altKey ? 0 : SNAP_PX / pxPerSec
       if (mode === 'move') {
-        const newStart = clamp(origStart + dx, 0, duration - origDur)
+        let newStart = clamp(origStart + dx, 0, duration - origDur)
+        const d = snapDelta([newStart, newStart + origDur], eps)
+        if (d !== null) newStart = clamp(newStart + d, 0, duration - origDur)
         updateCue(trackId, subtitle.id, { start: newStart, end: newStart + origDur })
         const tgt = trackIdAtPoint(ev.clientX, ev.clientY)
         setDropTarget(tgt && tgt !== trackId ? tgt : null)
       } else if (mode === 'resize-left') {
-        const newStart = clamp(origStart + dx, 0, origEnd - MIN_DURATION)
+        let newStart = clamp(origStart + dx, 0, origEnd - MIN_DURATION)
+        const d = snapDelta([newStart], eps)
+        if (d !== null) newStart = clamp(newStart + d, 0, origEnd - MIN_DURATION)
         updateCue(trackId, subtitle.id, { start: newStart })
       } else if (mode === 'resize-right') {
-        const newEnd = clamp(origEnd + dx, origStart + MIN_DURATION, duration)
+        let newEnd = clamp(origEnd + dx, origStart + MIN_DURATION, duration)
+        const d = snapDelta([newEnd], eps)
+        if (d !== null) newEnd = clamp(newEnd + d, origStart + MIN_DURATION, duration)
         updateCue(trackId, subtitle.id, { end: newEnd })
       }
     }

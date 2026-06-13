@@ -1,23 +1,23 @@
 import { useRef, useState } from 'react'
 import { Download, Upload } from 'lucide-react'
 import { useEditor } from '@/store/editor'
-import { parseSettings, serializeSettings } from '@/lib/settings'
-import { DEFAULT_STYLE, type SubtitleStyle, type Track } from '@/types'
+import { parseSettings, serializeSettings, type SettingsStyle } from '@/lib/settings'
+import { DEFAULT_STYLE, DEFAULT_TRACK_EXTRAS, type Track } from '@/types'
 import { Section } from './ui/Field'
 
-/** Extract just the SubtitleStyle fields from a track (drop id/name/cues/scale/rotation). */
-function trackToStyle(t: Track): SubtitleStyle {
+/** Extract the style + rotation fields from a track (drop id/name/cues/visible). */
+function trackToStyle(t: Track): SettingsStyle {
   const {
     fontFamily, fontSize, color, strokeColor, strokeWidth,
     background, backgroundColor, backgroundOpacity, backgroundRadius,
     position, customY, positionX, customX,
-    bold, italic, underline, strikethrough,
+    bold, italic, underline, strikethrough, rotation,
   } = t
   return {
     fontFamily, fontSize, color, strokeColor, strokeWidth,
     background, backgroundColor, backgroundOpacity, backgroundRadius,
     position, customY, positionX, customX,
-    bold, italic, underline, strikethrough,
+    bold, italic, underline, strikethrough, rotation,
   }
 }
 
@@ -44,7 +44,9 @@ export function SettingsIO() {
   const active = tracks.find((t) => t.id === activeTrackId) ?? null
 
   function exportSettings() {
-    const style = active ? trackToStyle(active) : DEFAULT_STYLE
+    const style = active
+      ? trackToStyle(active)
+      : { ...DEFAULT_STYLE, rotation: DEFAULT_TRACK_EXTRAS.rotation }
     downloadText(serializeSettings(style, watermark), 'subtitler-settings.json')
     setStatus('已匯出設定檔')
   }

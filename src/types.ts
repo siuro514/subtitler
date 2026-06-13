@@ -43,6 +43,8 @@ export interface Track extends SubtitleStyle {
   cues: Subtitle[]
   /** Clockwise rotation of the text block in degrees. */
   rotation: number
+  /** Hidden tracks are skipped in both preview and export. */
+  visible: boolean
 }
 
 export interface Watermark {
@@ -113,6 +115,7 @@ export const DEFAULT_STYLE: SubtitleStyle = {
 /** Default placement extras for a new track (on top of DEFAULT_STYLE). */
 export const DEFAULT_TRACK_EXTRAS = {
   rotation: 0,
+  visible: true,
 } as const
 
 export const DEFAULT_WATERMARK: Watermark = {
