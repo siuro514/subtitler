@@ -235,6 +235,7 @@ export function PreviewCanvas() {
     const mctx = getMeasureCtx()
     if (mctx) {
       for (const track of tracks) {
+        if (!track.visible) continue
         const c = activeCue(track.cues, currentTime)
         if (!c || !c.text.trim()) continue
         const box = measureTrackBox(mctx, track, c.text, meta.width, meta.height)
@@ -340,6 +341,7 @@ export function PreviewCanvas() {
     e.stopPropagation()
     e.preventDefault()
     selectTrack(trackId)
+    setEditing(false)
   }
 
   function startEdit() {
@@ -361,7 +363,15 @@ export function PreviewCanvas() {
         className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
       >
         {dw > 0 && dh > 0 && (
-          <div ref={frameRef} className="relative" style={{ width: dw, height: dh }}>
+          <div
+            ref={frameRef}
+            className="relative"
+            style={{ width: dw, height: dh }}
+            onPointerDown={() => {
+              selectTrack(null)
+              setEditing(false)
+            }}
+          >
             <video
               ref={videoRef}
               src={videoUrl}

@@ -78,12 +78,16 @@ interface EditorState {
   removeCue: (trackId: string, cueId: string) => void
   setActiveTrackCues: (cues: Subtitle[]) => void
   moveCueToTrack: (fromTrackId: string, toTrackId: string, cueId: string) => void
+  splitCueAt: (t: number) => boolean
   selectCue: (id: string | null) => void
   setDropTarget: (id: string | null) => void
 
   setStyle: (patch: Partial<SubtitleStyle>) => void
   setWatermark: (patch: Partial<Watermark>) => void
-  applySettings: (patch: { style?: Partial<SubtitleStyle>; watermark?: Partial<Watermark> }) => void
+  applySettings: (patch: {
+    style?: Partial<SubtitleStyle> & { rotation?: number }
+    watermark?: Partial<Watermark>
+  }) => void
   setExportProgress: (p: number | null) => void
   addCustomFont: (family: string, data: ArrayBuffer) => Promise<void>
   removeCustomFont: (id: string) => void
@@ -200,7 +204,14 @@ export const useEditor = create<EditorState>()(
     addCue: (start, end, text = '') => {
       let activeId = get().activeTrackId
       if (!activeId || !get().tracks.some((t) => t.id === activeId)) {
-        activeId = get().addTrack()
+        // No active track: prefer the first existing track over creating one.
+        activeId = get().tracks[0]?.id ?? null
+        if (activeId) {
+          get().selectTrack(activeId)
+          get().pushHistory()
+        } else {
+          activeId = get().addTrack()
+        }
       } else {
         get().pushHistory()
       }
@@ -247,7 +258,13 @@ export const useEditor = create<EditorState>()(
     setActiveTrackCues: (cues) => {
       let activeId = get().activeTrackId
       if (!activeId || !get().tracks.some((t) => t.id === activeId)) {
-        activeId = get().addTrack()
+        activeId = get().tracks[0]?.id ?? null
+        if (activeId) {
+          get().selectTrack(activeId)
+          get().pushHistory()
+        } else {
+          activeId = get().addTrack()
+        }
       } else {
         get().pushHistory()
       }
@@ -278,6 +295,33 @@ export const useEditor = create<EditorState>()(
           activeTrackId: toTrackId,
         }
       })
+    },
+
+    // Split the active track's cue containing time t into two cues. Both keep
+    // the original text (the typical fix is "this cue is really two lines",
+    // so the text is wanted on both sides for trimming).
+    splitCueAt: (t) => {
+      const s = get()
+      const track = s.tracks.find((tr) => tr.id === s.activeTrackId)
+      if (!track) return false
+      const cue = track.cues.find((c) => t > c.start + 0.1 && t < c.end - 0.1)
+      if (!cue) return false
+      get().pushHistory()
+      const second: Subtitle = { id: uid(), start: t, end: cue.end, text: cue.text }
+      set((st) => ({
+        tracks: st.tracks.map((tr) =>
+          tr.id === track.id
+            ? {
+                ...tr,
+                cues: tr.cues
+                  .flatMap((c) => (c.id === cue.id ? [{ ...c, end: t }, second] : [c]))
+                  .sort((a, b) => a.start - b.start),
+              }
+            : tr,
+        ),
+        selectedCueId: second.id,
+      }))
+      return true
     },
 
     selectCue: (id) => set({ selectedCueId: id }),

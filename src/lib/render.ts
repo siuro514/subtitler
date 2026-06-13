@@ -226,6 +226,7 @@ export function drawTracks(ctx: Ctx, input: RenderInputs) {
   const { width, height, tracks, time } = input
   const renderScale = Math.min(width, height) / 720
   for (const track of tracks) {
+    if (!track.visible) continue
     const cue = findActive(track.cues, time)
     if (!cue || !cue.text.trim()) continue
     const { cx, cy, align, maxWidth } = trackAnchor(track, width, height)

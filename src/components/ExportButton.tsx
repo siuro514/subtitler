@@ -83,7 +83,7 @@ export function ExportButton() {
     setOpen(false)
   }
 
-  const hasCues = tracks.some((t) => t.cues.length > 0)
+  const hasCues = tracks.some((t) => t.visible && t.cues.length > 0)
   const disabled = !videoBlob || (!hasCues && !watermark.imageDataUrl)
 
   return (

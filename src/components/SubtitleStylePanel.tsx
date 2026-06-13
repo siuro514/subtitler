@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Bold, Italic, Plus, Strikethrough, Trash2, Underline, Upload } from 'lucide-react'
+import { Bold, Eye, EyeOff, Italic, Plus, Strikethrough, Trash2, Underline, Upload } from 'lucide-react'
 import { useEditor } from '@/store/editor'
 import { Field, Section } from './ui/Field'
 import { BUNDLED_FONTS, SYSTEM_FONTS, WEB_FONTS } from '@/lib/fonts'
@@ -88,11 +88,22 @@ export function SubtitleStylePanel() {
               )}
             >
               <button
-                className="min-w-0 flex-1 truncate text-left"
+                className={cn('min-w-0 flex-1 truncate text-left', !t.visible && 'line-through opacity-50')}
                 onClick={() => selectTrack(t.id)}
                 title={t.name}
               >
                 {t.name} <span className="text-zinc-500">({t.cues.length})</span>
+              </button>
+              <button
+                className="shrink-0 text-zinc-500 hover:text-zinc-200"
+                onClick={() => {
+                  pushHistory()
+                  updateTrack(t.id, { visible: !t.visible })
+                }}
+                aria-label={t.visible ? '隱藏軌道' : '顯示軌道'}
+                title={t.visible ? '隱藏軌道' : '顯示軌道'}
+              >
+                {t.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
               </button>
               <button
                 className="shrink-0 text-zinc-500 hover:text-red-400"
@@ -115,7 +126,11 @@ export function SubtitleStylePanel() {
       </button>
 
       {!style ? (
-        <p className="text-[10px] text-zinc-500">新增一軌即可開始加字幕。每軌有獨立樣式與位置。</p>
+        <p className="text-[10px] text-zinc-500">
+          {tracks.length === 0
+            ? '新增一軌即可開始加字幕。每軌有獨立樣式與位置。'
+            : '點選軌道以編輯其樣式與位置。'}
+        </p>
       ) : (
         <div className="space-y-3 border-t border-border pt-3">
           <Field label="軌道名稱">

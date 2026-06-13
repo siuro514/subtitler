@@ -71,6 +71,7 @@ export async function exportVideo(opts: ExportOptions): Promise<Blob> {
 
   onProgress?.(0, 'demux')
   for (const track of tracks) {
+    if (!track.visible) continue
     const text = track.cues.map((c) => c.text).join(' ')
     if (text.trim()) {
       await ensureFontLoaded(track.fontFamily, track.fontSize, text)

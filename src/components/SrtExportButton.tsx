@@ -23,9 +23,9 @@ export function SrtExportButton() {
   const disabled = cues.length === 0
 
   function exportSrt() {
-    if (disabled) return
+    if (disabled || !active) return
     const base = (meta?.name ?? 'subtitles').replace(/\.[^.]+$/, '')
-    downloadText(serializeSrt(cues), `${base}.srt`)
+    downloadText(serializeSrt(cues), `${base}-${active.name}.srt`)
   }
 
   return (
@@ -33,9 +33,10 @@ export function SrtExportButton() {
       className="flex w-full items-center justify-center gap-2 rounded-md border border-border bg-zinc-900 px-3 py-2 text-sm hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
       onClick={exportSrt}
       disabled={disabled}
+      title={active ? `匯出作用中軌「${active.name}」為 SRT` : '請先選取軌道'}
     >
       <FileText className="h-4 w-4" />
-      匯出 SRT
+      <span className="truncate">匯出 SRT{active ? `（${active.name}）` : ''}</span>
     </button>
   )
 }

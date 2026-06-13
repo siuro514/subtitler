@@ -1,5 +1,6 @@
 import {
   DEFAULT_STYLE,
+  DEFAULT_TRACK_EXTRAS,
   DEFAULT_WATERMARK,
   type SubtitleStyle,
   type Watermark,
@@ -9,20 +10,28 @@ const APP = 'subtitler'
 const KIND = 'settings'
 const VERSION = 1
 
+/** Style payload of a settings file: track style plus its rotation. */
+export type SettingsStyle = SubtitleStyle & { rotation: number }
+
+const STYLE_DEFAULTS: SettingsStyle = {
+  ...DEFAULT_STYLE,
+  rotation: DEFAULT_TRACK_EXTRAS.rotation,
+}
+
 export interface SettingsFile {
   app: typeof APP
   kind: typeof KIND
   version: number
-  style: SubtitleStyle
+  style: SettingsStyle
   watermark: Watermark
 }
 
 export interface ParsedSettings {
-  style: Partial<SubtitleStyle>
+  style: Partial<SettingsStyle>
   watermark: Partial<Watermark>
 }
 
-export function serializeSettings(style: SubtitleStyle, watermark: Watermark): string {
+export function serializeSettings(style: SettingsStyle, watermark: Watermark): string {
   const data: SettingsFile = { app: APP, kind: KIND, version: VERSION, style, watermark }
   return JSON.stringify(data, null, 2)
 }
@@ -63,7 +72,7 @@ export function parseSettings(text: string): ParsedSettings {
   if (obj.app !== APP || obj.kind !== KIND) {
     throw new Error('這不是 Subtitler 的設定檔')
   }
-  const style = sanitize(obj.style, DEFAULT_STYLE)
+  const style = sanitize(obj.style, STYLE_DEFAULTS)
   const watermark = sanitize(obj.watermark, DEFAULT_WATERMARK)
   if (Object.keys(style).length === 0 && Object.keys(watermark).length === 0) {
     throw new Error('設定檔沒有可套用的內容')

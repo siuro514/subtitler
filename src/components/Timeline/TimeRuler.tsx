@@ -41,7 +41,7 @@ export function TimeRuler({ duration, pxPerSec }: { duration: number; pxPerSec: 
   return (
     <div
       ref={ref}
-      className="relative h-7 cursor-pointer select-none border-b border-border bg-zinc-900 text-zinc-500"
+      className="sticky top-0 z-30 h-7 cursor-pointer select-none border-b border-border bg-zinc-900 text-zinc-500"
       style={{ touchAction: 'none' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
