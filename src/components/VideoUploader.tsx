@@ -1,60 +1,10 @@
 import { useCallback, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
 import { useEditor } from '@/store/editor'
-import type { VideoMeta } from '@/types'
 import { cn } from '@/lib/utils'
+import { VIDEO_ACCEPT_ATTR, loadVideoFile } from '@/lib/video'
 
-const ACCEPTED = ['video/mp4', 'video/quicktime']
-const ACCEPT_EXT = '.mp4,.mov,.m4v'
-
-async function readVideoMeta(file: File): Promise<VideoMeta> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file)
-    const v = document.createElement('video')
-    v.preload = 'metadata'
-    v.muted = true
-    v.playsInline = true
-    v.src = url
-
-    let done = false
-    const finish = () => {
-      if (done) return
-      if (
-        v.videoWidth > 0 &&
-        v.videoHeight > 0 &&
-        isFinite(v.duration) &&
-        v.duration > 0
-      ) {
-        done = true
-        const meta: VideoMeta = {
-          name: file.name,
-          type: file.type,
-          size: file.size,
-          duration: v.duration,
-          width: v.videoWidth,
-          height: v.videoHeight,
-        }
-        URL.revokeObjectURL(url)
-        resolve(meta)
-      }
-    }
-    v.onloadedmetadata = finish
-    v.onloadeddata = finish
-    v.ondurationchange = finish
-    v.onerror = () => {
-      if (done) return
-      done = true
-      URL.revokeObjectURL(url)
-      reject(new Error('無法讀取影片 metadata'))
-    }
-    setTimeout(() => {
-      if (done) return
-      done = true
-      URL.revokeObjectURL(url)
-      reject(new Error('讀取影片 metadata 超時'))
-    }, 15000)
-  })
-}
+const ACCEPT_EXT = VIDEO_ACCEPT_ATTR
 
 export function VideoUploader() {
   const setVideo = useEditor((s) => s.setVideo)
@@ -66,20 +16,9 @@ export function VideoUploader() {
   const handleFile = useCallback(
     async (file: File) => {
       setError(null)
-      const ext = file.name.toLowerCase().split('.').pop() ?? ''
-      const accepted =
-        ACCEPTED.includes(file.type) || ['mp4', 'mov', 'm4v'].includes(ext)
-      if (!accepted) {
-        setError('只支援 MP4 / MOV 格式')
-        return
-      }
-      if (file.size > 1024 * 1024 * 1024) {
-        setError('檔案超過 1GB，瀏覽器可能跑不動')
-        return
-      }
       setBusy(true)
       try {
-        const meta = await readVideoMeta(file)
+        const { meta } = await loadVideoFile(file)
         setVideo(file, meta)
       } catch (e) {
         setError(e instanceof Error ? e.message : '讀取失敗')
