@@ -7,6 +7,7 @@ import { SubtitleStylePanel } from './components/SubtitleStylePanel'
 import { SubtitleImporter } from './components/SubtitleImporter'
 import { WatermarkPanel } from './components/WatermarkPanel'
 import { SettingsIO } from './components/SettingsIO'
+import { ReplaceVideoButton } from './components/ReplaceVideoButton'
 import { Timeline } from './components/Timeline/Timeline'
 import { ExportButton } from './components/ExportButton'
 import { SrtExportButton } from './components/SrtExportButton'
@@ -141,6 +142,7 @@ export function App() {
               {saveStatus === 'saving' && '儲存中…'}
               {saveStatus === 'error' && '儲存失敗'}
             </span>
+            <ReplaceVideoButton />
             <button
               className="rounded-md border border-border px-3 py-1 text-xs hover:bg-zinc-800"
               onClick={async () => {
