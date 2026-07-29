@@ -8,33 +8,110 @@ export interface ExportOptions {
   blob: Blob
   tracks: Track[]
   watermark: Watermark
+  /** Bitrate budget for the re-encode. Defaults to 'original'. */
+  quality?: ExportQuality
   onProgress?: (p: number, stage: ExportStage) => void
   signal?: AbortSignal
 }
 
 export type ExportStage = 'demux' | 'encode' | 'finalize'
 
-function pickVideoCodec(width: number, height: number): { codec: string; muxerCodec: 'avc' } {
-  const _ = Math.max(width, height)
-  if (_ > 2560) return { codec: 'avc1.640033', muxerCodec: 'avc' } // High@5.1
-  if (_ > 1280) return { codec: 'avc1.640028', muxerCodec: 'avc' } // High@4.0
-  return { codec: 'avc1.42E01F', muxerCodec: 'avc' } // Baseline@3.1
+/** Bitrate budget preset. Exporting always re-encodes, so this trades size for detail. */
+export type ExportQuality = 'original' | 'standard' | 'compact'
+
+/**
+ * Bitrate budget per preset, expressed against two references: the source's own
+ * bitrate and a resolution baseline. The final budget is
+ * `clamp(source * source, baseline * floor, baseline * cap)`.
+ *
+ * `original.source` is above 1 on purpose — re-encoding already-compressed
+ * frames costs bits, so matching the source 1:1 would still lose detail. The
+ * baseline floor keeps already-compressed sources from being squeezed twice,
+ * and the cap keeps a 100 Mbps HEVC phone clip from ballooning as H.264.
+ */
+const QUALITY_PRESETS: Record<ExportQuality, { source: number; floor: number; cap: number }> = {
+  original: { source: 1.3, floor: 1, cap: 3 },
+  standard: { source: 0.9, floor: 0.6, cap: 1 },
+  compact: { source: 0.5, floor: 0.3, cap: 0.6 },
 }
 
-function pickBitrate(width: number, height: number): number {
+function baselineBitrate(width: number, height: number, framerate: number): number {
   const pixels = width * height
-  if (pixels >= 3840 * 2160) return 25_000_000
-  if (pixels >= 1920 * 1080) return 8_000_000
-  if (pixels >= 1280 * 720) return 5_000_000
-  return 2_500_000
+  let base: number
+  if (pixels >= 3840 * 2160) base = 25_000_000
+  else if (pixels >= 1920 * 1080) base = 8_000_000
+  else if (pixels >= 1280 * 720) base = 5_000_000
+  else base = 2_500_000
+  // High-framerate footage needs proportionally more bits to look the same.
+  if (framerate > 45) base = Math.round(base * 1.5)
+  return base
 }
 
-const VIDEO_CODECS_FALLBACK = [
-  'avc1.640033',
-  'avc1.640028',
-  'avc1.4D0028',
-  'avc1.42E01F',
+/**
+ * Video-only bitrate of the source, derived from file size — the container
+ * doesn't report per-track bitrate, so audio is subtracted as a rough constant.
+ * Returns 0 when it can't be estimated, which makes callers fall back to the
+ * resolution baseline.
+ */
+export function estimateSourceVideoBitrate(
+  fileSize: number,
+  duration: number,
+  hasAudio: boolean,
+): number {
+  if (!(duration > 0) || !(fileSize > 0)) return 0
+  return Math.max(0, (fileSize * 8) / duration - (hasAudio ? 128_000 : 0))
+}
+
+export function planBitrate(
+  quality: ExportQuality,
+  src: { width: number; height: number; framerate: number; sourceBitrate: number },
+): number {
+  const base = baselineBitrate(src.width, src.height, src.framerate)
+  const p = QUALITY_PRESETS[quality]
+  const target = src.sourceBitrate > 0 ? src.sourceBitrate * p.source : base * p.floor
+  return Math.round(Math.min(Math.max(target, base * p.floor), base * p.cap))
+}
+
+/**
+ * H.264 level limits as `[level_idc, MaxMBPS, MaxFS]` (spec Table A-1). Picking
+ * the level from both frame size *and* macroblock rate matters: 1080p60 needs
+ * Level 4.2, and a too-low level makes the encoder clamp its own rate control.
+ */
+const AVC_LEVELS: readonly (readonly [number, number, number])[] = [
+  [0x1e, 40_500, 1620], // 3.0
+  [0x1f, 108_000, 3600], // 3.1
+  [0x20, 216_000, 5120], // 3.2
+  [0x28, 245_760, 8192], // 4.0
+  [0x2a, 522_240, 8704], // 4.2
+  [0x32, 589_824, 22_080], // 5.0
+  [0x33, 983_040, 36_864], // 5.1
+  [0x34, 2_073_600, 36_864], // 5.2
+  [0x3c, 4_177_920, 139_264], // 6.0
+  [0x3d, 8_355_840, 139_264], // 6.1
+  [0x3e, 16_711_680, 139_264], // 6.2
 ]
+
+/**
+ * Codec strings to try, best first: High profile at the lowest sufficient level,
+ * then higher levels, then Main, then Baseline. High/Main carry CABAC and
+ * B-frames, worth roughly 20-30% quality per bit over Baseline — so Baseline is
+ * only ever a last resort, never the default for small frames.
+ */
+function avcCodecCandidates(width: number, height: number, framerate: number): string[] {
+  const frameMBs = Math.ceil(width / 16) * Math.ceil(height / 16)
+  const mbRate = frameMBs * framerate
+  const start = AVC_LEVELS.findIndex(
+    ([, maxMBPS, maxFS]) => maxFS >= frameMBs && maxMBPS >= mbRate,
+  )
+  const levels = (start === -1 ? AVC_LEVELS.slice(-1) : AVC_LEVELS.slice(start)).map(
+    ([level]) => level.toString(16).padStart(2, '0'),
+  )
+  return [
+    ...levels.map((l) => `avc1.6400${l}`), // High
+    ...levels.map((l) => `avc1.4D00${l}`), // Main
+    ...levels.map((l) => `avc1.42E0${l}`), // Baseline
+  ]
+}
 
 async function pickSupportedConfig(
   width: number,
@@ -42,15 +119,14 @@ async function pickSupportedConfig(
   bitrate: number,
   framerate: number,
 ): Promise<VideoEncoderConfig> {
-  const preferred = pickVideoCodec(width, height).codec
-  const candidates = [preferred, ...VIDEO_CODECS_FALLBACK.filter((c) => c !== preferred)]
-  for (const codec of candidates) {
+  for (const codec of avcCodecCandidates(width, height, framerate)) {
     const cfg: VideoEncoderConfig = {
       codec,
       width,
       height,
       bitrate,
       framerate,
+      latencyMode: 'quality',
       avc: { format: 'avc' },
     }
     const { supported } = await VideoEncoder.isConfigSupported(cfg)
@@ -59,12 +135,22 @@ async function pickSupportedConfig(
   throw new Error('找不到可用的 H.264 編碼器設定')
 }
 
+/**
+ * Average framerate of the source. Deliberately not clamped down to 60: the
+ * encoder gets every decoded frame regardless, so under-reporting the rate makes
+ * rate control spread one second of bit budget over two seconds of frames.
+ */
+function pickFramerate(sampleCount: number, duration: number): number {
+  if (sampleCount < 2 || !(duration > 0)) return 30
+  return Math.min(240, Math.max(1, Math.round(sampleCount / duration)))
+}
+
 function abortReason(signal?: AbortSignal): Error {
   return new Error(signal?.reason instanceof Error ? signal.reason.message : '已取消')
 }
 
 export async function exportVideo(opts: ExportOptions): Promise<Blob> {
-  const { blob, tracks, watermark, onProgress, signal } = opts
+  const { blob, tracks, watermark, quality = 'original', onProgress, signal } = opts
   if (signal?.aborted) throw abortReason(signal)
 
   if (!('VideoEncoder' in window)) throw new Error('瀏覽器不支援 VideoEncoder')
@@ -90,15 +176,22 @@ export async function exportVideo(opts: ExportOptions): Promise<Blob> {
     throw new Error(`瀏覽器不支援解碼 ${demux.videoCodec}`)
   }
 
-  const fps =
-    demux.videoSamples.length > 1
-      ? demux.videoSamples.length / demux.duration
-      : 30
+  const framerate = pickFramerate(demux.videoSamples.length, demux.duration)
+  const bitrate = planBitrate(quality, {
+    width: demux.width,
+    height: demux.height,
+    framerate,
+    sourceBitrate: estimateSourceVideoBitrate(
+      blob.size,
+      demux.duration,
+      demux.audioSamples.length > 0,
+    ),
+  })
   const encoderConfig = await pickSupportedConfig(
     demux.width,
     demux.height,
-    pickBitrate(demux.width, demux.height),
-    Math.min(60, Math.max(15, Math.round(fps))),
+    bitrate,
+    framerate,
   )
 
   const audioPlan = await planAudio(demux)
