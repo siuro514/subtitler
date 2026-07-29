@@ -1,4 +1,5 @@
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer'
+import { rgbaToI420Bt709, shouldUseBt709Path } from './color'
 import { demuxMp4 } from './demux'
 import { loadWatermarkImage, renderFrame } from './render'
 import { ensureFontLoaded } from './fonts'
@@ -218,8 +219,16 @@ export async function exportVideo(opts: ExportOptions): Promise<Blob> {
   if (signal?.aborted) throw abortReason(signal)
 
   const offscreen = new OffscreenCanvas(demux.width, demux.height)
-  const ctx = offscreen.getContext('2d')
+  // Every frame is read back to convert it to I420 (see ./color), which the CPU
+  // backend does far more cheaply than a GPU-backed canvas.
+  const ctx = offscreen.getContext('2d', { willReadFrequently: true })
   if (!ctx) throw new Error('OffscreenCanvas 2D context 取得失敗')
+
+  // Reused across frames — `new VideoFrame(buffer, ...)` copies its input.
+  const i420 =
+    demux.width % 2 === 0 && demux.height % 2 === 0
+      ? new Uint8Array((demux.width * demux.height * 3) / 2)
+      : null
 
   let encoderError: Error | null = null
   let processedFrames = 0
@@ -253,10 +262,34 @@ export async function exportVideo(opts: ExportOptions): Promise<Blob> {
           },
           false,
         )
-        const out = new VideoFrame(offscreen, {
-          timestamp: frame.timestamp,
-          duration: frame.duration ?? undefined,
-        })
+        // Handing the canvas straight to VideoFrame tags it sRGB, which makes
+        // the encoder re-derive YUV with the BT.601 matrix and label the output
+        // smpte170m. For BT.709 sources that's a visible colour shift, so
+        // convert with the matching matrix and state the colour space instead.
+        let out: VideoFrame
+        if (i420 && shouldUseBt709Path(frame.colorSpace, demux.width, demux.height)) {
+          const rgba = ctx.getImageData(0, 0, demux.width, demux.height).data
+          rgbaToI420Bt709(rgba, demux.width, demux.height, i420)
+          out = new VideoFrame(i420, {
+            format: 'I420',
+            codedWidth: demux.width,
+            codedHeight: demux.height,
+            timestamp: frame.timestamp,
+            duration: frame.duration ?? undefined,
+            colorSpace: {
+              matrix: 'bt709',
+              // Keep whatever the source declared; only the matrix is ours.
+              primaries: frame.colorSpace.primaries ?? 'bt709',
+              transfer: frame.colorSpace.transfer ?? 'bt709',
+              fullRange: false,
+            },
+          })
+        } else {
+          out = new VideoFrame(offscreen, {
+            timestamp: frame.timestamp,
+            duration: frame.duration ?? undefined,
+          })
+        }
         frame.close()
         encoder.encode(out)
         out.close()
