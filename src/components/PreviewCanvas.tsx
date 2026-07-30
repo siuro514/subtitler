@@ -54,10 +54,24 @@ export function PreviewCanvas() {
     const st = useEditor.getState()
     const m = st.videoMeta
     if (!canvas || !v || !m) return
-    if (canvas.width !== m.width) canvas.width = m.width
-    if (canvas.height !== m.height) canvas.height = m.height
+    // Size the backing store to the physical pixels the canvas actually covers,
+    // not to the video's resolution. On a HiDPI screen the preview is usually
+    // displayed larger than 1:1, and a video-sized buffer gets upscaled — which
+    // softens the subtitles even though they're vector-drawn and could be sharp.
+    // Text stays crisp at any zoom; the video underneath is a plain <video> and
+    // is limited by its own resolution regardless.
+    const dpr = window.devicePixelRatio || 1
+    const cssW = canvas.clientWidth
+    const backingW = cssW > 0 ? Math.max(1, Math.round(cssW * dpr)) : m.width
+    const backingH = Math.max(1, Math.round((backingW * m.height) / m.width))
+    if (canvas.width !== backingW) canvas.width = backingW
+    if (canvas.height !== backingH) canvas.height = backingH
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+    // Keep renderFrame's coordinate system in video pixels so preview and
+    // export share exactly one set of layout maths.
+    const s = backingW / m.width
+    ctx.setTransform(s, 0, 0, s, 0, 0)
     renderFrame(ctx, {
       width: m.width,
       height: m.height,
